@@ -23,21 +23,26 @@ export class DeptScopeGuard implements CanActivate {
     if (!request.user) return true;
 
     if (request.user.role === ROLES.ORG_MANAGER) {
-      // Fetch all departments assigned to this manager
-      const result = await this.databaseService.query(
-        'SELECT department_id FROM user_departments WHERE user_id = $1',
-        [request.user.id],
-      );
+      try {
+        // Fetch all departments assigned to this manager
+        const result = await this.databaseService.query(
+          'SELECT department_id FROM user_departments WHERE user_id = $1',
+          [request.user.id],
+        );
 
-      const deptIds = result.rows.map((r: any) => r.department_id);
+        const deptIds = result.rows.map((r: any) => r.department_id);
 
-      if (deptIds.length > 0) {
-        request.scopedDepartmentIds = deptIds;
-        request.scopedDepartmentId = deptIds[0]; // backward compatibility
-      } else if (request.user.departmentId) {
-        // Fallback to JWT departmentId if junction table is empty
-        request.scopedDepartmentIds = [request.user.departmentId];
-        request.scopedDepartmentId = request.user.departmentId;
+        if (deptIds.length > 0) {
+          request.scopedDepartmentIds = deptIds;
+          request.scopedDepartmentId = deptIds[0]; // backward compatibility
+        } else if (request.user.departmentId) {
+          // Fallback to JWT departmentId if junction table is empty
+          request.scopedDepartmentIds = [request.user.departmentId];
+          request.scopedDepartmentId = request.user.departmentId;
+        }
+      } catch (err) {
+        console.error('DeptScopeGuard error:', err);
+        // Allow request to proceed — scope won't be applied but won't crash
       }
     }
 

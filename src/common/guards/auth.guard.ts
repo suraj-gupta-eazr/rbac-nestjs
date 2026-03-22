@@ -66,25 +66,25 @@ export class AuthGuard implements CanActivate {
 
     const token = authHeader.split(' ')[1];
 
-    // Check blacklist in Postgres
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const blacklisted = await this.databaseService.query(
-      'SELECT 1 FROM token_blacklist WHERE token_hash = $1 AND expires_at > NOW() LIMIT 1',
-      [tokenHash],
-    );
-
-    if (blacklisted.rows.length > 0) {
-      response.status(401).json({
-        statusCode: 401,
-        error: ERROR_CODES.REVOKED_TOKEN,
-        message: 'Token has been revoked',
-        timestamp: new Date().toISOString(),
-        path: request.originalUrl,
-      });
-      return false;
-    }
-
     try {
+      // Check blacklist in Postgres
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      const blacklisted = await this.databaseService.query(
+        'SELECT 1 FROM token_blacklist WHERE token_hash = $1 AND expires_at > NOW() LIMIT 1',
+        [tokenHash],
+      );
+
+      if (blacklisted.rows.length > 0) {
+        response.status(401).json({
+          statusCode: 401,
+          error: ERROR_CODES.REVOKED_TOKEN,
+          message: 'Token has been revoked',
+          timestamp: new Date().toISOString(),
+          path: request.originalUrl,
+        });
+        return false;
+      }
+
       const payload = jwt.verify(token, PUBLIC_KEY, {
         algorithms: ['RS256'],
         issuer: process.env.JWT_ISSUER || 'davandee-auth-service',
@@ -114,10 +114,22 @@ export class AuthGuard implements CanActivate {
         });
         return false;
       }
-      response.status(401).json({
-        statusCode: 401,
-        error: ERROR_CODES.INVALID_TOKEN,
-        message: 'Token is invalid',
+      if (err.name === 'JsonWebTokenError' || err.name === 'NotBeforeError') {
+        response.status(401).json({
+          statusCode: 401,
+          error: ERROR_CODES.INVALID_TOKEN,
+          message: 'Token is invalid',
+          timestamp: new Date().toISOString(),
+          path: request.originalUrl,
+        });
+        return false;
+      }
+      // For any other error (DB connection issues, etc.), return 500 but don't crash
+      console.error('AuthGuard unexpected error:', err);
+      response.status(500).json({
+        statusCode: 500,
+        error: 'INTERNAL_ERROR',
+        message: 'An unexpected error occurred during authentication',
         timestamp: new Date().toISOString(),
         path: request.originalUrl,
       });

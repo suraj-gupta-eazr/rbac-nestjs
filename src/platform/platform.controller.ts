@@ -5,6 +5,7 @@ import {
   Put,
   Delete,
   Patch,
+  Param,
   Req,
   Res,
   UseGuards,
@@ -15,6 +16,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ROLES } from '../common/constants/roles.constants';
 import { DatabaseService } from '../database/database.service';
+import { ParseUUIDPipe } from '../common/pipes/parse-uuid.pipe';
 
 @Controller('org')
 export class PlatformController {
@@ -48,11 +50,15 @@ export class PlatformController {
   @Get(':orgId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(ROLES.SUPERADMIN, ROLES.SUPERADMIN_TEAM)
-  async getOrganization(@Req() req: Request, @Res() res: Response) {
+  async getOrganization(
+    @Param('orgId', new ParseUUIDPipe('orgId')) orgId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     try {
       const result = await this.databaseService.query(
         'SELECT id, name, slug, is_active, created_at FROM orgs WHERE id = $1',
-        [req.params.orgId],
+        [orgId],
       );
 
       if (result.rows.length === 0) {
@@ -126,7 +132,11 @@ export class PlatformController {
   @Put(':orgId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(ROLES.SUPERADMIN)
-  async updateOrganization(@Req() req: Request, @Res() res: Response) {
+  async updateOrganization(
+    @Param('orgId', new ParseUUIDPipe('orgId')) orgId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     try {
       const { name, slug } = req.body;
 
@@ -143,7 +153,7 @@ export class PlatformController {
       // Check org exists
       const existing = await this.databaseService.query(
         'SELECT id FROM orgs WHERE id = $1',
-        [req.params.orgId],
+        [orgId],
       );
       if (existing.rows.length === 0) {
         return res.status(404).json({
@@ -159,7 +169,7 @@ export class PlatformController {
       if (slug) {
         const slugCheck = await this.databaseService.query(
           'SELECT id, name FROM orgs WHERE slug = $1 AND id != $2',
-          [slug, req.params.orgId],
+          [slug, orgId],
         );
         if (slugCheck.rows.length > 0) {
           return res.status(409).json({
@@ -185,7 +195,7 @@ export class PlatformController {
         values.push(slug);
       }
 
-      values.push(req.params.orgId);
+      values.push(orgId);
 
       const result = await this.databaseService.query(
         `UPDATE orgs SET ${fields.join(', ')} WHERE id = $${paramIndex}
@@ -207,12 +217,16 @@ export class PlatformController {
   @Patch(':orgId/activate')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(ROLES.SUPERADMIN)
-  async activateOrganization(@Req() req: Request, @Res() res: Response) {
+  async activateOrganization(
+    @Param('orgId', new ParseUUIDPipe('orgId')) orgId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     try {
       const result = await this.databaseService.query(
         `UPDATE orgs SET is_active = true WHERE id = $1
          RETURNING id, name, slug, is_active, created_at`,
-        [req.params.orgId],
+        [orgId],
       );
 
       if (result.rows.length === 0) {
@@ -239,12 +253,16 @@ export class PlatformController {
   @Patch(':orgId/deactivate')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(ROLES.SUPERADMIN)
-  async deactivateOrganization(@Req() req: Request, @Res() res: Response) {
+  async deactivateOrganization(
+    @Param('orgId', new ParseUUIDPipe('orgId')) orgId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     try {
       const result = await this.databaseService.query(
         `UPDATE orgs SET is_active = false WHERE id = $1
          RETURNING id, name, slug, is_active, created_at`,
-        [req.params.orgId],
+        [orgId],
       );
 
       if (result.rows.length === 0) {
@@ -271,12 +289,16 @@ export class PlatformController {
   @Delete(':orgId')
   @UseGuards(AuthGuard, RolesGuard)
   @Roles(ROLES.SUPERADMIN)
-  async deleteOrganization(@Req() req: Request, @Res() res: Response) {
+  async deleteOrganization(
+    @Param('orgId', new ParseUUIDPipe('orgId')) orgId: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     try {
       // Check org exists
       const existing = await this.databaseService.query(
         'SELECT id, name FROM orgs WHERE id = $1',
-        [req.params.orgId],
+        [orgId],
       );
       if (existing.rows.length === 0) {
         return res.status(404).json({
@@ -291,24 +313,24 @@ export class PlatformController {
       // Delete all refresh tokens for users in this org
       await this.databaseService.query(
         'DELETE FROM refresh_tokens WHERE user_id IN (SELECT id FROM users WHERE org_id = $1)',
-        [req.params.orgId],
+        [orgId],
       );
 
       // Delete all login attempts for users in this org
       await this.databaseService.query(
         'DELETE FROM login_attempts WHERE email IN (SELECT email FROM users WHERE org_id = $1)',
-        [req.params.orgId],
+        [orgId],
       );
 
       // Delete all users in this org
       const deletedUsers = await this.databaseService.query(
         'DELETE FROM users WHERE org_id = $1 RETURNING id, name, email',
-        [req.params.orgId],
+        [orgId],
       );
 
       // Delete the organization (departments cascade via ON DELETE CASCADE)
       await this.databaseService.query('DELETE FROM orgs WHERE id = $1', [
-        req.params.orgId,
+        orgId,
       ]);
 
       return res.status(200).json({
